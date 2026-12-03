@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {normalize,examples,total,materialTotal,sortOrders,overdue,done,csv} from '../src/model.ts';
+const sample={id:'OLD-1',title:'漏水',project:'昆泰',location:'710',date:'2026-11-25',status:'进行中',person:'自选维修工',materials:[{name:'材料',qty:2,price:0.1}],labor:0.2};
+test('历史工单保留执行人和费用，补齐新字段',()=>{const o=normalize(sample);assert.equal(o.person,'自选维修工');assert.equal(o.module,'维修');assert.equal(total(o),0.4);assert.equal(materialTotal(o),0.2)});
+test('移除旧待验收状态但不丢失历史费用',()=>{const o=normalize({...sample,status:'待验收'});assert.equal(o.status,'已完成');assert.equal(done(o),true);assert.equal(total(o),0.4)});
+test('旧待派单记录不再自动强制派给固定人员',()=>{const o=normalize({...sample,status:'待派单',person:''});assert.equal(o.person,'');assert.equal(o.status,'未开始')});
+test('仅未完工且截止日早于今天才逾期',()=>{const o=normalize({...sample,dueDate:'2026-12-02'});assert.equal(overdue(o,'2026-12-03'),true);assert.equal(overdue({...o,dueDate:'2026-12-03'},'2026-12-03'),false);assert.equal(overdue({...o,status:'已完成'},'2026-12-03'),false);assert.equal(overdue({...o,status:'已报备'},'2026-12-03'),false)});
+test('优先顺序为逾期、紧急、处理中，且不改变原列表',()=>{const old=normalize({...sample,id:'old',dueDate:'2000-01-01'});const urgent=normalize({...sample,id:'urgent',priority:'紧急',dueDate:'2099-01-01'});const normal=normalize({...sample,id:'normal',dueDate:'2099-01-01'});const list=[normal,urgent,old];assert.deepEqual(sortOrders(list,'优先处理').map(o=>o.id),['old','urgent','normal']);assert.equal(list[0].id,'normal')});
+test('CSV 转义引号、换行和公式，包含模块',()=>{const out=csv([normalize({...sample,title:'test',description:'=SUM(1,2)\n"内容"'})]);assert.ok(out.startsWith('\ufeff'));assert.ok(out.includes('模块'));assert.ok(out.includes("'=SUM"));assert.ok(out.includes('""内容""'))});
+test('拒绝损坏的备份和未知状态',()=>{assert.throws(()=>normalize({id:'bad'}));assert.throws(()=>normalize({...sample,status:'unknown'}));assert.throws(()=>normalize(null))});
+test('备份图片不能导入任意 URL 或 HTML',()=>{const o=normalize({...sample,photos:[{kind:'维修后',src:'javascript:alert(1)'},{kind:'维修后',src:'data:image/svg+xml;base64,AAAA'},{kind:'维修后',src:'data:image/jpeg;base64,AAAA'}]});assert.equal(o.photos.length,1)});
+test('清洁和维修示例均完整且编号唯一',()=>{const orders=examples();assert.ok(orders.some(o=>o.module==='保洁'));assert.ok(orders.some(o=>o.module==='维修'));assert.equal(new Set(orders.map(o=>o.id)).size,orders.length);orders.forEach(o=>normalize(o))});
+test('费用排序与导出金额一致',()=>{const orders=examples();const sorted=sortOrders(orders,'费用最高');assert.ok(total(sorted[0])>=total(sorted.at(-1)));assert.ok(csv(sorted).includes(String(total(sorted[0]))))});
