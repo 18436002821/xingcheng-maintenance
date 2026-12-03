@@ -55,3 +55,6 @@ sudo bash scripts/install-ui.sh
   - https://help.onupkeep.com/en/articles/7265245-how-to-create-work-order-drafts-on-mobile
 
 正式使用仍需下一阶段完成企业微信 OAuth、服务端权限、共享工单和照片存储。
+
+
+2026-12-03：上传完工照片仅保存照片，保持进行中；照片下方新增确认完成任务按钮，无完工照片时不可完成。
