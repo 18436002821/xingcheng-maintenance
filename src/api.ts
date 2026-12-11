@@ -1,0 +1,2 @@
+export type User={id:string;name:string;role:string};
+export async function api(path:string,body?:unknown,method?:string){const res=await fetch('/api/'+path,{method:method||(body?'POST':'GET'),credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const data=await res.json();if(!res.ok)throw new Error(data.error||'请求失败，请重试');return data}
