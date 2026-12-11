@@ -6,3 +6,28 @@
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 
 .login-page{min-height:100dvh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:22px;padding:24px;background:#f7f8fa}.login-card{width:100%;max-width:430px;padding:30px;background:white;border-radius:22px;box-shadow:0 12px 45px #15243310;display:grid;gap:18px}.login-card img{width:180px}.login-card h1{font-size:24px}.login-card p,.login-card small{color:#687080;line-height:1.7}.login-card label{display:grid;gap:8px}.login-card input{min-height:46px;border:1px solid #ddd;border-radius:9px;padding:10px}.login-page>a{font-size:12px;color:#687080}
+/* Let the whole sheet scroll while the soft keyboard is present. Neither the
+   large task summary nor the action bar may reserve the remaining viewport. */
+@media(max-width:760px){
+ .overlay{top:var(--visible-top,0px);bottom:auto;height:var(--visible-height,100dvh);padding:0;align-items:flex-end}
+ .overlay>.modal,.overlay>.modal.wide{max-height:100%;height:100%;min-height:0}
+ .modal.keyboard-editing{display:block;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;scroll-padding:76px 0 24px;touch-action:pan-y}
+ .modal.keyboard-editing .modal-head{position:sticky;top:0;z-index:3;background:#fff;min-height:52px;padding:6px 16px}
+ .modal.keyboard-editing .modal-head h2{font-size:16px}
+ .modal.keyboard-editing .detail-top{padding-top:10px}
+ .modal.keyboard-editing .detail-top h2{font-size:18px;margin:8px 0}
+ .modal.keyboard-editing .detail-tabs{position:static}
+ .modal.keyboard-editing .modal-body{overflow:visible;flex:none;min-height:0;padding-bottom:28px}
+ .modal.keyboard-editing .create-form{display:block;flex:none;min-height:0}
+ .modal.keyboard-editing .modal-footer{position:static;flex:none;padding-bottom:16px}
+ .modal.keyboard-editing .detail-body,.modal.keyboard-editing .form-section{overflow:visible}
+ .modal input,.modal textarea{scroll-margin:76px 0 24px}
+}
+
+@media(max-width:760px){
+ .overlay>.modal,.overlay>.modal.wide{display:block;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;scroll-padding:76px 0 24px;touch-action:pan-y}
+ .modal>.modal-head{position:sticky;top:0;z-index:3;background:#fff}
+ .modal .modal-body{overflow:visible;flex:none;min-height:0}
+ .modal .create-form{display:block;flex:none;min-height:0}
+ .modal .modal-footer{position:static;flex:none}
+}

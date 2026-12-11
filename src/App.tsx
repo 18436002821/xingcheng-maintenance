@@ -1,3 +1,4 @@
+import {useKeyboardViewport} from './useKeyboardViewport';
 import {useEffect,useRef,useState, type ReactNode, type FormEvent} from 'react';
 import {Wrench,LayoutDashboard,Wallet,ChartNoAxesCombined,Plus,Search,MapPin,Clock,Check,Camera,X,Download,Building2,FileText,CheckCheck,Info,UserRound,ChevronRight,ArrowLeft,AlertTriangle,SlidersHorizontal,Trash2,Save,ImagePlus,Sparkles,ClipboardList,RotateCcw,ShieldCheck} from 'lucide-react';
 import {type Order,type Photo,projects,statuses,today,timestamp,money,done,overdue,materialTotal,total,normalize,sortOrders,csv,examples,categories} from './model';
@@ -9,7 +10,7 @@ function download(content:string,name:string,type:string){const url=URL.createOb
 function readOrders(){const raw=localStorage.getItem(STORE);return raw?JSON.parse(raw).map(normalize):examples()}
 function Badge({order}:{order:Order}){return <span className={'badge status-'+order.status}>{order.status}</span>}
 function Modal({title,children,onClose,wide=false}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean}){
- const ref=useRef<HTMLDivElement>(null); const closeRef=useRef(onClose);closeRef.current=onClose;
+ const ref=useRef<HTMLDivElement>(null);useKeyboardViewport(ref); const closeRef=useRef(onClose);closeRef.current=onClose;
  useEffect(()=>{const before=document.activeElement as HTMLElement;const body=document.body.style.overflow;document.body.style.overflow='hidden';ref.current?.focus();function key(e:KeyboardEvent){if(Array.from(document.querySelectorAll('[role=dialog]')).at(-1)!==ref.current)return;if(e.key==='Escape'){e.preventDefault();closeRef.current()}if(e.key==='Tab'){const items=Array.from(ref.current?.querySelectorAll<HTMLElement>('button,input,select,textarea,a[href],[tabindex="0"]')||[]).filter(x=>!x.hasAttribute('disabled')&&x.offsetParent!==null);const first=items[0],last=items[items.length-1];if(!first)return;if(e.shiftKey&&(document.activeElement===first||document.activeElement===ref.current)){e.preventDefault();last.focus()}else if(!e.shiftKey&&(document.activeElement===last||document.activeElement===ref.current)){e.preventDefault();first.focus()}}}document.addEventListener('keydown',key);return()=>{document.body.style.overflow=body;document.removeEventListener('keydown',key);before?.focus()}},[]);
  return <div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><div className={'modal '+(wide?'wide':'')} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}><div className="modal-head"><h2>{title}</h2><button className="icon-button" aria-label={'关闭'+title} onClick={onClose}><X size={21}/></button></div>{children}</div></div>
 }
