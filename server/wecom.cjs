@@ -52,42 +52,42 @@ module.exports=function mount({app,db,auth},config,request=fetch){
   db.prepare('INSERT OR IGNORE INTO xc_wecom(id,corp,uid) VALUES(?,?,?)').run('wx_'+rand(),corp,uid)
   const w=db.prepare('SELECT * FROM xc_wecom WHERE corp=? AND uid=?').get(corp,uid)
   if(w.status==='pending')return res.send(page('等待管理员审核','申请已提交。审核通过后请重新打开工作台里的星橙里工单。'))
-  if(w.status!=='approved'||!db.prepare("SELECT 1 FROM users WHERE id=? AND active=1 AND role='worker'").get(w.id))return res.status(403).send(page('未获访问权限','请联系管理员。'))
+  if(w.status!=='approved'||!db.prepare("SELECT 1 FROM users WHERE id=? AND active=1 AND role IN ('worker','admin')").get(w.id))return res.status(403).send(page('未获访问权限','请联系管理员。'))
   const key=rand()
   db.prepare('DELETE FROM xc_sessions WHERE expires<?').run(Date.now())
   db.prepare('INSERT INTO xc_sessions VALUES(?,?,?)').run(hash(key),w.id,Date.now()+43200000)
   res.cookie('xc_session',key,{secure:true,httpOnly:true,sameSite:'strict',path:'/api',maxAge:43200000})
   res.redirect('/')
  })
- const admin=(req,res,next)=>req.user.role==='admin'?next():res.sendStatus(403)
- app.get(root+'/review',auth,admin,(req,res)=>{
-  const rows=db.prepare("SELECT w.*,u.name FROM xc_wecom w LEFT JOIN users u ON u.id=w.id WHERE w.corp=? ORDER BY w.status='pending' DESC").all(corp)
-  res.send(page('员工登录审核','请对照企微通讯录核实成员账号。通过后可查看全部工单和照片。<p>'+(rows.length?'':'暂无申请')+'</p>'+rows.map(w=>{
-   const status={pending:'待审核',approved:'已通过',blocked:'已停用'}[w.status]
-   return `<form method=post><input type=hidden name=id value="${w.id}">${status} · 企微账号 <strong>${esc(w.uid)}</strong><br>${w.name?esc(w.name):'<input name=name placeholder="填写员工姓名" maxlength=40 required>'}<br>${w.status==='approved'?'':'<button name=action value=approve>通过</button>'}${w.status==='blocked'?'':'<button formnovalidate name=action value=block>拒绝或停用</button>'}</form>`
-  }).join('')))
- })
- app.post(root+'/review',auth,admin,express.urlencoded({extended:false,limit:'4kb'}),(req,res)=>{
-  const {id,action,name}=req.body||{}
-  const w=typeof id==='string'&&db.prepare('SELECT * FROM xc_wecom WHERE id=? AND corp=?').get(id,corp)
-  if(!w||!['approve','block'].includes(action))return res.sendStatus(400)
+ app.get(root+'/review',(req,res)=>res.redirect('/#staff'))
+ const admin=(req,res,next)=>req.user.role==='admin'?next():res.status(403).json({error:'仅管理员可管理人员'})
+ function list(req,res){
+  const members=db.prepare("SELECT w.id,w.uid,w.status,u.name,u.role FROM xc_wecom w LEFT JOIN users u ON u.id=w.id WHERE w.corp=? ORDER BY w.rowid DESC").all(corp)
+  res.json({members,root:req.user.id==='admin'})
+ }
+ app.get(root+'/staff',auth,admin,list)
+ app.post(root+'/staff',auth,admin,(req,res)=>{
+  const {id,action,name,status,role}=req.body||{}
+  const fail=(error,n=400)=>res.status(n).json({error})
+  if(typeof id!=='string'||!['approve','block','admin','worker'].includes(action))return fail('无效操作')
+  const w=db.prepare('SELECT w.status,u.role FROM xc_wecom w LEFT JOIN users u ON w.id=u.id WHERE w.corp=? AND w.id=?').get(corp,id)
+  if(!w||w.status!==status||role!==w.role)return fail('名单有变动，请刷新后重试',409)
+  const change=action==='admin'||action==='worker'
+  if(id===req.user.id||id==='admin'||((change||w.role==='admin')&&req.user.id!=='admin'))return fail('仅原管理员可调整管理员权限',403)
+  if((change&&status!=='approved')||(action==='approve'&&status==='approved')||(action==='block'&&status==='blocked'))return fail('不支持此操作')
+  if(action==='approve'&&!role&&(typeof name!=='string'||!name.trim()||name.length>40||db.prepare('SELECT 1 FROM users WHERE name=?').get(name.trim())))return fail('姓名为空或已占用，请补充部门或工号')
   db.exec('BEGIN IMMEDIATE')
   try{
-   if(action==='approve'){
-    if(!db.prepare('SELECT 1 FROM users WHERE id=?').get(id)){
-     if(typeof name!=='string'||!name.trim()||name.length>40||db.prepare('SELECT 1 FROM users WHERE name=?').get(name.trim())){
-      db.exec('ROLLBACK');return res.status(400).send(page('姓名为空或已占用','<a href="review">返回填写唯一姓名</a>'))
-     }
-     db.prepare("INSERT INTO users VALUES(?,?,'!','worker',1)").run(id,name.trim())
-    }else db.prepare('UPDATE users SET active=1 WHERE id=?').run(id)
-   }else{
-    db.prepare('UPDATE users SET active=0 WHERE id=?').run(id)
-    db.prepare('DELETE FROM xc_sessions WHERE user_id=?').run(id)
+   if(change)db.prepare('UPDATE users SET role=? WHERE id=?').run(action,id)
+   else{
+    if(action==='approve'&&!role)db.prepare("INSERT INTO users(id,name,password_hash,role,active) VALUES(?,?,'!','worker',1)").run(id,name.trim())
+    else db.prepare("UPDATE users SET active=?,role='worker' WHERE id=?").run(action==='approve'?1:0,id)
+    db.prepare('UPDATE xc_wecom SET status=? WHERE id=?').run(action==='approve'?'approved':'blocked',id)
    }
-   db.prepare('UPDATE xc_wecom SET status=? WHERE id=?').run(action==='approve'?'approved':'blocked',id)
+   if(action==='block'||change)db.prepare('DELETE FROM xc_sessions WHERE user_id=?').run(id)
    db.exec('COMMIT')
   }catch(e){db.exec('ROLLBACK');throw e}
-  res.redirect(303,root+'/review')
+  list(req,res)
  })
  return token
 }

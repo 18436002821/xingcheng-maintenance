@@ -31,3 +31,13 @@
  .modal .create-form{display:block;flex:none;min-height:0}
  .modal .modal-footer{position:static;flex:none}
 }
+
+.staff-panel{background:white;padding:clamp(14px,3vw,30px);border:1px solid #eee;border-radius:18px}
+.staff-tabs,.staff article,.staff article>div:last-child{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.staff-panel button{padding:11px 14px;background:#f5f6f8;border-radius:10px;font-size:14px}
+.staff-tabs{margin-bottom:18px}.staff-tabs button[aria-pressed=true],.staff article button:first-child{background:#fff0da;color:#884b03;font-weight:650}
+.staff-panel input{width:min(100%,320px);border:1px solid #ddd;padding:12px;border-radius:10px;font-size:16px}
+.staff article{padding:18px 0;border-top:1px solid #eee;justify-content:space-between;overflow-wrap:anywhere}
+.staff article p,.staff-empty,.staff-panel>p[role=status]{font-size:14px;color:#666;margin:8px 0}
+.staff-empty{text-align:center;padding:44px 0}
+@media(max-width:760px){.mobile-nav{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr}.staff-tabs button{flex:1;padding:12px 2px;font-size:13px}.staff article>div{width:100%}}
