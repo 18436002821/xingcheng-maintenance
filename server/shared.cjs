@@ -25,6 +25,7 @@ const origin=process.env.XC_ORIGIN||'https://xingchengliwork.com';
 app.use((req,res,next)=>{if(!['GET','HEAD'].includes(req.method)&&req.headers.origin!==origin)return res.status(403).json({error:'请求来源不正确，请从正式网站操作'});next()});
 app.use(express.json({limit:'16mb'}));
 function auth(req,res,next){const value=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('xc_session='))?.slice(11);if(!value)return res.status(401).json({error:'请先登录'});const user=db.prepare('SELECT u.* FROM xc_sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>? AND u.active=1').get(hash(value),Date.now());if(!user)return res.status(401).json({error:'登录已过期，请重新登录'});req.user=user;req.token=value;next()}
+if(process.env.XC_WECOM_FILE)require('./wecom.cjs')({app,db,auth},JSON.parse(fs.readFileSync(process.env.XC_WECOM_FILE,'utf8')))
 const attempts=new Map();let attemptSweep=0;
 app.get('/api/health',(req,res)=>res.json({success:true,message:'工单后端和数据库运行正常',mode:'shared'}));
 app.post('/api/login',(req,res)=>{const ip=req.socket.remoteAddress;const now=Date.now();if(now-attemptSweep>60000){for(const [k,v] of attempts)if(v.until<now)attempts.delete(k);attemptSweep=now}const a=attempts.get(ip);if(a&&a.until>now&&a.count>=15)return res.status(429).json({error:'尝试过多，请15分钟后重试'});const {id,password:p}=req.body||{};if(typeof id!=='string'||typeof p!=='string'||p.length>200)return res.status(400).json({error:'请填写账号和密码'});const u=db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(id);if(!u||!verify(p,u.password_hash)){attempts.set(ip,{count:a&&a.until>now?a.count+1:1,until:a&&a.until>now?a.until:now+900000});return res.status(401).json({error:'账号或密码不正确'})}attempts.delete(ip);db.prepare('DELETE FROM xc_sessions WHERE expires<?').run(now);const token=randomBytes(32).toString('hex');db.prepare('INSERT INTO xc_sessions VALUES(?,?,?)').run(hash(token),u.id,now+43200000);res.cookie('xc_session',token,{httpOnly:true,secure:process.env.XC_TEST!=='1',sameSite:'strict',path:'/api',maxAge:43200000});res.json({user:publicUser(u)})});
@@ -40,3 +41,4 @@ else{const admin=req.user.role==='admin';if(o.creator!==old.creator||o.date!==ol
 app.use((err,req,res,next)=>{res.status(err.status||500).json({error:err.status?err.message:'服务器处理失败，请联系管理员；本次操作未保存'})});
 if(require.main===module){const port=Number(process.env.PORT||3001);app.listen(port,'127.0.0.1',()=>console.log('共享工单服务监听 127.0.0.1:'+port))}
 module.exports={app,db,password};
+
