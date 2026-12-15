@@ -41,3 +41,4 @@
 .staff article p,.staff-empty,.staff-panel>p[role=status]{font-size:14px;color:#666;margin:8px 0}
 .staff-empty{text-align:center;padding:44px 0}
 @media(max-width:760px){.mobile-nav{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr}.staff-tabs button{flex:1;padding:12px 2px;font-size:13px}.staff article>div{width:100%}}
+.trash-tools{display:flex;gap:22px;justify-content:flex-end;margin:-6px 0 12px}.trash-tools button{min-height:42px}.trash-tools button:last-child{color:#ac3b30}.trash-list label{display:flex;align-items:center;gap:13px;padding:16px 2px;border-bottom:1px solid #eee;cursor:pointer;overflow-wrap:anywhere}.trash-list input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:#b96000}.trash-list small{display:block;margin-top:6px;color:#646973}

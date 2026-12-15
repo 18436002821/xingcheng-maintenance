@@ -36,7 +36,39 @@ app.get('/api/orders',auth,(req,res)=>res.json({orders:rows(),revision:revision(
 function bad(message,status=400){const e=new Error(message);e.status=status;throw e}
 const statusList=['未开始','进行中','已完成','已结算','已报备'];
 function validate(o){if(!o||typeof o!=='object'||Array.isArray(o))bad('工单格式错误');for(const k of ['id','title','project','location','date','dueDate','module','creator','person','status','type','priority','description','solution','remark','source'])if(typeof o[k]!=='string'||o[k].length>2000)bad('工单字段无效：'+k);if(!o.id||o.id.length>100||!o.title.trim()||!o.location.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(o.dueDate)||!statusList.includes(o.status)||!['维修','保洁'].includes(o.module))bad('请检查任务、位置、日期和状态');if(!Number.isFinite(o.labor)||o.labor<0||o.labor>99999)bad('人工费无效');if(!Array.isArray(o.materials)||o.materials.length>100||o.materials.some(m=>typeof m.name!=='string'||!m.name.trim()||m.name.length>100||!Number.isFinite(m.qty)||m.qty<=0||m.qty>999||!Number.isFinite(m.price)||m.price<0||m.price>99999))bad('材料费用无效');if(!Array.isArray(o.photos)||o.photos.length>12||o.photos.some(p=>!['维修前','维修后'].includes(p.kind)||typeof p.src!=='string'||p.src.length>1000000||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(p.src))||['维修前','维修后'].some(k=>o.photos.filter(p=>p.kind===k).length>6))bad('照片格式、数量或体积不符合要求');}
-app.put('/api/orders',auth,(req,res,next)=>{try{const body=req.body;if(!body||!Number.isSafeInteger(body.revision)||!Array.isArray(body.orders)||body.orders.length>2000)bad('提交格式不正确');db.exec('BEGIN IMMEDIATE');try{if(body.revision!==revision())bad('其他同事已更新工单，请刷新列表后重试。未保存内容仍保留在当前表单。',409);const current=db.prepare('SELECT * FROM orders').all();const byId=new Map(current.map(r=>[r.id,r]));const ids=new Set(body.orders.map(o=>o.id));if(ids.size!==body.orders.length)bad('工单编号重复');const people=db.prepare('SELECT id,name FROM users WHERE active=1').all();const personByName=new Map(people.map(u=>[u.name,u.id]));let changed=false;for(const raw of body.orders){const previous=byId.get(raw.id);const old=previous?JSON.parse(previous.data):null;if(old&&stable(old)===stable(raw))continue;validate(raw);const o={...raw};if(!personByName.has(o.person))bad('执行人必须是已启用的人员');if(!previous){if(o.creator!==req.user.name||o.status!=='未开始'||o.photos.length||o.materials.length||o.labor!==0)bad('新建工单内容无效');o.date=day();o.completedAt='';o.events=['创建并派单 · '+req.user.name+' · '+new Date().toISOString()];db.prepare('INSERT INTO orders(id,creator_id,executor_id,data) VALUES(?,?,?,?)').run(o.id,req.user.id,personByName.get(o.person),JSON.stringify(o));}
+db.exec(`CREATE TABLE IF NOT EXISTS xc_trash(
+ id TEXT PRIMARY KEY,creator_id TEXT,executor_id TEXT,data TEXT,version INTEGER,
+ created_at TEXT,updated_at TEXT,removed_by TEXT,removed_at TEXT DEFAULT CURRENT_TIMESTAMP)`)
+function onlyAdmin(req,res,next){
+ if(req.user.role!=='admin')return res.status(403).json({error:'仅管理员可操作回收站'})
+ next()
+}
+app.get('/api/trash',auth,onlyAdmin,(req,res)=>{
+ const items=db.prepare(`SELECT id,json_extract(data,'$.title') title,json_extract(data,'$.project') project,
+ json_extract(data,'$.location') location,json_extract(data,'$.status') status FROM xc_trash ORDER BY removed_at DESC`).all()
+ res.json({items,revision:revision()})
+})
+app.post('/api/trash',auth,onlyAdmin,(req,res)=>{
+ const {ids,action,revision:rev}=req.body||{}
+ if(!['remove','restore'].includes(action)||!Array.isArray(ids)||!ids.length||ids.length>2000||ids.some(i=>typeof i!=='string')||new Set(ids).size!==ids.length)bad('请选择有效工单')
+ const remove=action==='remove'
+ db.exec('BEGIN IMMEDIATE')
+ try{
+  if(rev!==revision())bad('工单已更新，请关闭弹窗并刷新工单后重试',409)
+  const move=db.prepare(remove?
+   'INSERT INTO xc_trash(id,creator_id,executor_id,data,version,created_at,updated_at,removed_by) SELECT id,creator_id,executor_id,data,version,created_at,updated_at,? FROM orders WHERE id=?':
+   'INSERT INTO orders(id,creator_id,executor_id,data,version,created_at,updated_at) SELECT id,creator_id,executor_id,data,version,created_at,updated_at FROM xc_trash WHERE id=?')
+  const clear=db.prepare(remove?'DELETE FROM orders WHERE id=?':'DELETE FROM xc_trash WHERE id=?')
+  for(const id of ids){
+   if((remove?move.run(req.user.id,id):move.run(id)).changes!==1)bad('工单不存在，请刷新后重试',409)
+   clear.run(id)
+  }
+  db.exec('UPDATE xc_meta SET revision=revision+1 WHERE id=1')
+  db.exec('COMMIT')
+ }catch(e){db.exec('ROLLBACK');throw e}
+ res.json({orders:rows(),revision:revision()})
+})
+app.put('/api/orders',auth,(req,res,next)=>{try{const body=req.body;if(!body||!Number.isSafeInteger(body.revision)||!Array.isArray(body.orders)||body.orders.length>2000)bad('提交格式不正确');db.exec('BEGIN IMMEDIATE');try{if(body.revision!==revision())bad('其他同事已更新工单，请刷新列表后重试。未保存内容仍保留在当前表单。',409);const current=db.prepare('SELECT * FROM orders').all();const byId=new Map(current.map(r=>[r.id,r]));const ids=new Set(body.orders.map(o=>o.id));if(ids.size!==body.orders.length)bad('工单编号重复');const people=db.prepare('SELECT id,name FROM users WHERE active=1').all();const personByName=new Map(people.map(u=>[u.name,u.id]));let changed=false;for(const raw of body.orders){const previous=byId.get(raw.id);const old=previous?JSON.parse(previous.data):null;if(old&&stable(old)===stable(raw))continue;validate(raw);const o={...raw};if(!personByName.has(o.person))bad('执行人必须是已启用的人员');if(!previous){if(db.prepare('SELECT 1 FROM xc_trash WHERE id=?').get(o.id))bad('工单已删除',409);if(o.creator!==req.user.name||o.status!=='未开始'||o.photos.length||o.materials.length||o.labor!==0)bad('新建工单内容无效');o.date=day();o.completedAt='';o.events=['创建并派单 · '+req.user.name+' · '+new Date().toISOString()];db.prepare('INSERT INTO orders(id,creator_id,executor_id,data) VALUES(?,?,?,?)').run(o.id,req.user.id,personByName.get(o.person),JSON.stringify(o));}
 else{const admin=req.user.role==='admin';if(o.creator!==old.creator||o.date!==old.date||o.id!==old.id)bad('不能修改创建信息');const reassign=admin&&o.status==='未开始'&&!['已完成','已结算'].includes(old.status)&&(o.person!==old.person||o.dueDate!==old.dueDate||old.status==='已报备');if(reassign&&['title','project','location','module','type','priority','description','source','solution','remark','labor','materials','photos'].some(k=>stable(o[k])!==stable(old[k])))bad('重新安排时不能同时修改处理记录');if(!reassign){if(o.person!==old.person||o.dueDate!==old.dueDate)bad('只有管理员可以重新安排');if(req.user.id!==previous.executor_id&&!(admin&&old.status==='已完成'&&o.status==='已结算'))bad('只有执行人可以处理此任务',403);for(const k of ['title','project','location','module','type','priority','description','source'])if(o[k]!==old[k])bad('处理任务时不能修改基本信息');const allowed={'未开始':['进行中'],'进行中':['进行中','已完成','已报备'],'已完成':admin?['已结算']:[],'已结算':[],'已报备':[]};if(!allowed[old.status]?.includes(o.status))bad('不允许的状态变更');if(old.status!=='进行中'&&['solution','remark','labor','materials','photos'].some(k=>JSON.stringify(o[k])!==JSON.stringify(old[k])))bad('只有进行中的任务可以编辑记录');}if(o.status==='已完成'&&!o.photos.some(p=>p.kind==='维修后'))bad('请先上传完工照片，再确认完成任务');o.completedAt=o.status==='已完成'&&old.status!=='已完成'?day():old.completedAt||'';o.events=[...(old.events||[]),old.status!==o.status?old.status+' → '+o.status+' · '+req.user.name+' · '+new Date().toISOString():'保存处理记录 · '+req.user.name+' · '+new Date().toISOString()];db.prepare('UPDATE orders SET executor_id=?,data=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(personByName.get(o.person),JSON.stringify(o),o.id);}changed=true;}if(changed)db.exec('UPDATE xc_meta SET revision=revision+1 WHERE id=1');db.exec('COMMIT');res.json({orders:rows(),revision:revision()});}catch(e){db.exec('ROLLBACK');throw e}}catch(e){next(e)}});
 app.use((err,req,res,next)=>{res.status(err.status||500).json({error:err.status?err.message:'服务器处理失败，请联系管理员；本次操作未保存'})});
 if(require.main===module){const port=Number(process.env.PORT||3001);app.listen(port,'127.0.0.1',()=>console.log('共享工单服务监听 127.0.0.1:'+port))}

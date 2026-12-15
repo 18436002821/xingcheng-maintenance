@@ -23,7 +23,23 @@ current[0].status='已完成';r=await request('orders',{revision:rev,orders:curr
 await t.test('单独确认后完成并记下完成日期',()=>{assert.equal(r.status,200);assert.equal(r.body.orders[0].status,'已完成');assert.ok(r.body.orders[0].completedAt)});current=r.body.orders;rev=r.body.revision;
 await t.test('普通员工不能结算',async()=>{const next=structuredClone(current);next[0].status='已结算';assert.equal((await request('orders',{revision:rev,orders:next},w.cookie,'PUT')).status,400)});
 current[0].status='已结算';r=await request('orders',{revision:rev,orders:current},a.cookie,'PUT');await t.test('管理员可以确认结算',()=>assert.equal(r.status,200));
+await t.test('管理员回收和恢复已结算工单，权限及批量回滚',async()=>{
+ const {orders,revision}=r.body
+ const id=orders[0].id
+ const remove={action:'remove',ids:[id],revision}
+ assert.equal((await request('trash',null,w.cookie)).status,403)
+ assert.equal((await request('trash',remove,w.cookie)).status,403)
+ assert.equal((await request('trash',{...remove,ids:[id,'missing']},a.cookie)).status,409)
+ const out=await request('trash',remove,a.cookie)
+ assert.equal(out.body.orders.length,0)
+ assert.equal((await request('orders',null,w.cookie)).body.orders.length,0)
+ assert.equal((await request('trash',null,a.cookie)).body.items[0].id,id)
+ assert.equal((await request('trash',remove,a.cookie)).status,409)
+ const restored=await request('trash',{...remove,revision:out.body.revision,action:'restore'},a.cookie)
+ assert.deepEqual(restored.body.orders,orders)
+})
 await t.test('禁止跨站写入',async()=>{const r=await fetch(base+'/api/logout',{method:'POST',headers:{Origin:'https://evil.example',Cookie:a.cookie}});assert.equal(r.status,403)});
 await request('logout',{},w.cookie);await t.test('退出后会话失效',async()=>assert.equal((await request('session',null,w.cookie)).status,401));
 }finally{await new Promise(r=>server.close(r));db.close();fs.rmSync(process.env.XC_DATA_DIR,{recursive:true,force:true})}
 });
+

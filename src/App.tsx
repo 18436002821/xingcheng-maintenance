@@ -1,3 +1,4 @@
+import {api} from "./api";
 import Staff from './Staff';import {Users} from 'lucide-react';
 import {costDraft,type MaterialDraft} from './costDraft';
 import {useKeyboardViewport} from './useKeyboardViewport';
@@ -22,7 +23,7 @@ async function compress(file:File):Promise<string>{
  const url=URL.createObjectURL(file);
  try {const img=new Image();img.src=url;await img.decode();const scale=Math.min(1,1200/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.naturalWidth*scale));c.height=Math.max(1,Math.round(img.naturalHeight*scale));const ctx=c.getContext('2d');if(!ctx)throw Error('浏览器无法处理照片');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);let encoded=c.toDataURL('image/jpeg',.72);for(const quality of [.6,.48,.36]){if(encoded.length<=950000)break;encoded=c.toDataURL('image/jpeg',quality)}if(encoded.length>950000){const smaller=document.createElement('canvas');smaller.width=Math.max(1,Math.round(c.width*.7));smaller.height=Math.max(1,Math.round(c.height*.7));const smallCtx=smaller.getContext('2d');if(!smallCtx)throw Error('无法压缩照片，请重试');smallCtx.drawImage(c,0,0,smaller.width,smaller.height);encoded=smaller.toDataURL('image/jpeg',.55)}if(encoded.length>950000)throw Error('照片压缩后仍过大，请选择较小的照片');return encoded}finally{URL.revokeObjectURL(url)}
 }
-type Remote={reloadPeople:()=>Promise<void>;orders:Order[];account:string;people:string[];admin:boolean;commit:(orders:Order[])=>Promise<Order[]>;refresh:()=>Promise<Order[]>;logout:()=>Promise<void>};
+type Remote={move:(ids:string[],action:string)=>Promise<Order[]>;reloadPeople:()=>Promise<void>;orders:Order[];account:string;people:string[];admin:boolean;commit:(orders:Order[])=>Promise<Order[]>;refresh:()=>Promise<Order[]>;logout:()=>Promise<void>};
 export default function App({remote}:{remote?:Remote}){
  const [orders,setOrders]=useState<Order[]>(()=>{if(remote)return remote.orders;try{return readOrders()}catch{return []}});
  const [loadError,setLoadError]=useState(()=>{if(remote)return '';try{readOrders();return ''}catch{return '原有数据无法读取。已暂停写入，请先导出原始备份，避免覆盖。'}});
@@ -60,7 +61,7 @@ export default function App({remote}:{remote?:Remote}){
  {page<2?<>
  <section className="summary-grid" aria-label="工单概览"><div className="summary-intro"><span className="soft-label"><span className="live-dot"/>今日工作</span><h2>{activeCount>0?<>还有 <strong>{activeCount}</strong> 项任务<br/>等你推进</>:<>任务已处理，<br/>日常更安心</>}</h2><p>{today()} · {scoped.filter(o=>overdue(o)).length} 项逾期需关注</p><Wrench className="summary-art" size={90}/></div>{[{name:'未开始',icon:Clock,n:scoped.filter(o=>o.status==='未开始').length,desc:'安排好时间，及时开始'},{name:'进行中',icon:Wrench,n:scoped.filter(o=>o.status==='进行中').length,desc:'处理完成后上传照片'},{name:'已完成',icon:CheckCheck,n:scoped.filter(done).length,desc:'含已结算工单'}].map(m=><button key={m.name} className={'metric '+(filter===m.name?'chosen':'')} onClick={()=>{setFilter(m.name);setOnlyOverdue(false)}}><span><m.icon size={18}/>{m.name}</span><strong>{String(m.n).padStart(2,'0')}</strong><small>{m.desc}</small></button>)}</section>
  <section className="work-section"><div className="section-heading"><h2>工单列表 <span>{list.length}</span></h2><button className="text-button export-small" onClick={()=>exportList(list)}><Download size={15}/>导出列表</button></div>
- <div className="list-controls">{page===0&&<div className="segmented" aria-label="工单归属">{['交给我的','我创建的','全部工单'].map(s=><button key={s} aria-pressed={scope===s} className={scope===s?'active':''} onClick={()=>setScope(s)}>{s}</button>)}</div>}
+ {page===1&&remote?.admin&&<TrashPanel list={list} remote={remote} finish={(next,msg)=>{ordersRef.current=next;setOrders(next);notify(msg)}}/>}<div className="list-controls">{page===0&&<div className="segmented" aria-label="工单归属">{['交给我的','我创建的','全部工单'].map(s=><button key={s} aria-pressed={scope===s} className={scope===s?'active':''} onClick={()=>setScope(s)}>{s}</button>)}</div>}
  <div className="filter-line"><div className="module-tabs" aria-label="模块筛选">{['全部','维修','保洁'].map(m=><button key={m} className={module===m?'active':''} onClick={()=>setModule(m)}>{m==='全部'?'全部模块':m}</button>)}</div><label className="search"><Search size={18}/><input aria-label="搜索工单" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索房号、问题、人员或编号"/>{query&&<button aria-label="清空搜索" onClick={()=>setQuery('')}><X size={16}/></button>}</label></div>
  <div className="status-tabs" aria-label="工单状态">{['全部','未开始','进行中','已完成','已结算','已报备'].map(s=><button key={s} className={filter===s?'active':''} onClick={()=>setFilter(s)}>{s}<span>{matched.filter(o=>s==='全部'||(s==='已完成'?done(o):o.status===s)).length}</span></button>)}</div>
  <div className="select-filters"><select aria-label="项目筛选" value={project} onChange={e=>setProject(e.target.value)}><option>全部项目</option>{projects.map(p=><option key={p}>{p}</option>)}</select>{page===1&&<select aria-label="执行人筛选" value={person} onChange={e=>setPerson(e.target.value)}><option value="">全部执行人</option>{people.map(p=><option key={p}>{p}</option>)}</select>}<select aria-label="排序" value={sort} onChange={e=>setSort(e.target.value)}>{['优先处理','最新创建','费用最高'].map(s=><option key={s}>{s}</option>)}</select><button className={'overdue-toggle '+(onlyOverdue?'active':'')} aria-pressed={onlyOverdue} onClick={()=>setOnlyOverdue(!onlyOverdue)}><Clock size={15}/>只看逾期</button><button className="text-button reset" onClick={resetFilters}>重置筛选</button></div></div>
@@ -148,3 +149,32 @@ function OrderDetail({order:o,account,page,admin,people,update,onClose,notify,on
  </Modal>
 }
 
+
+type Entry=Pick<Order,'id'|'title'|'location'|'project'|'status'>
+function TrashPanel({list,remote,finish}:{list:Order[];remote:Remote;finish:(next:Order[],msg:string)=>void}){
+ const [mode,open]=useState<'remove'|'restore'|null>(null)
+ const [items,setItems]=useState<Entry[]>([]),[ids,choose]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const remove=mode==='remove'
+ async function show(action:'remove'|'restore'){
+  choose([]);setError('');setItems([]);open(action)
+  if(action==='remove'){setItems(list);return}
+  setBusy(true)
+  try{setItems((await api('trash')).items)}catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ async function apply(){
+  if(!mode||busy||!ids.length)return
+  const count=items.filter(o=>ids.includes(o.id)&&o.status==='已结算').length
+  if(!confirm('确认'+(remove?'删除':'恢复')+ids.length+'条工单？'+(count?'其中已结算 '+count+' 条。':'')+(remove?'照片及费用将随工单移入回收站，统计同步扣除。':'费用将重新计入统计。')))return
+  setBusy(true);setError('')
+  try{const next=await remote.move(ids,mode);finish(next,ids.length+(remove?' 条工单已移入回收站':' 条工单已恢复'));open(null)}
+  catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ return <><div className="trash-tools"><button className="text-button" onClick={()=>show('restore')}><RotateCcw size={16}/>回收站</button><button className="text-button" disabled={!list.length} onClick={()=>show('remove')}><Trash2 size={16}/>删除工单</button></div>
+ {mode&&<Modal title={remove?'删除工单':'工单回收站'} onClose={()=>{if(!busy)open(null)}}>
+ <div className="modal-body trash-list"><p className="muted">{remove?'仅列出当前筛选结果。删除后可在回收站恢复。':'恢复时保留原处理状态、照片和费用。'}</p>
+ {items.length>0?<><label><input type="checkbox" checked={ids.length===items.length} onChange={e=>choose(e.target.checked?items.map(o=>o.id):[])}/>全选当前列表（{items.length}）</label>
+ {items.map(o=><label key={o.id}><input type="checkbox" checked={ids.includes(o.id)} onChange={e=>choose(e.target.checked?[...ids,o.id]:ids.filter(i=>i!==o.id))}/><span><strong>{o.title}</strong> · {o.status}<small>{o.project} · {o.location} · {o.id}</small></span></label>)}</>:!error&&<p>{busy?'正在读取…':'回收站为空'}</p>}</div>
+ {error&&<div className="field-error" role="alert">{error}</div>}
+ <div className="modal-footer"><button className="secondary" disabled={busy} onClick={()=>open(null)}>取消</button><button className="primary" style={remove?{background:'#b43b30',color:'white'}:{}} disabled={!ids.length||busy} onClick={apply}>{busy?'请稍候':(remove?'删除':'恢复')+'所选（'+ids.length+'）'}</button></div>
+ </Modal>}</>
+}
