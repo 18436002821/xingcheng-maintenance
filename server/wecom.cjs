@@ -69,12 +69,40 @@ module.exports=function mount({app,db,auth},config,request=fetch){
  app.post(root+'/staff',auth,admin,(req,res)=>{
   const {id,action,name,status,role}=req.body||{}
   const fail=(error,n=400)=>res.status(n).json({error})
-  if(typeof id!=='string'||!['approve','block','admin','worker'].includes(action))return fail('无效操作')
-  const w=db.prepare('SELECT w.status,u.role FROM xc_wecom w LEFT JOIN users u ON w.id=u.id WHERE w.corp=? AND w.id=?').get(corp,id)
+  if(typeof id!=='string'||!['approve','block','admin','worker','rename'].includes(action))return fail('无效操作')
+  const w=db.prepare('SELECT w.status,u.role,u.name FROM xc_wecom w LEFT JOIN users u ON w.id=u.id WHERE w.corp=? AND w.id=?').get(corp,id)
   if(!w||w.status!==status||role!==w.role)return fail('名单有变动，请刷新后重试',409)
   const change=action==='admin'||action==='worker'
   if(id===req.user.id||id==='admin'||((change||w.role==='admin')&&req.user.id!=='admin'))return fail('仅原管理员可调整管理员权限',403)
   if((change&&status!=='approved')||(action==='approve'&&status==='approved')||(action==='block'&&status==='blocked'))return fail('不支持此操作')
+  if(action==='rename'){
+   if(!w.name||!role)return fail('请先审核员工')
+   if(req.body.previous!==w.name)return fail('姓名已变更，请刷新名单后重试',409)
+   if(typeof name!=='string'||!name.trim()||name.length>40||/[、\x00-\x1f]/.test(name))return fail('请输入有效姓名，不能包含顿号')
+   const next=name.trim()
+   if(next===w.name)return list(req,res)
+   if(db.prepare('SELECT 1 FROM users WHERE name=?').get(next))return fail('姓名已占用，请补充部门或工号')
+   db.exec('BEGIN IMMEDIATE')
+   try{
+    db.prepare('UPDATE users SET name=? WHERE id=?').run(next,id)
+    for(const table of ['orders','xc_trash']){
+     const rows=db.prepare('SELECT id,creator_id,executor_id,data FROM '+table+' WHERE creator_id=? OR executor_id=? OR id IN (SELECT order_id FROM xc_helpers WHERE user_id=?)').all(id,id,id)
+     const update=db.prepare('UPDATE '+table+' SET data=?,version=version+1 WHERE id=?')
+     for(const row of rows){
+      const order=JSON.parse(row.data)
+      if(row.creator_id===id)order.creator=next
+      if(order.persons){
+       order.persons=order.persons.map(n=>n===w.name?next:n)
+       order.person=order.persons.join('、')
+      }else if(row.executor_id===id)order.person=next
+      update.run(JSON.stringify(order),row.id)
+     }
+    }
+    db.exec('UPDATE xc_meta SET revision=revision+1 WHERE id=1')
+    db.exec('COMMIT')
+   }catch(e){db.exec('ROLLBACK');throw e}
+   return list(req,res)
+  }
   if(action==='approve'&&!role&&(typeof name!=='string'||!name.trim()||name.length>40||db.prepare('SELECT 1 FROM users WHERE name=?').get(name.trim())))return fail('姓名为空或已占用，请补充部门或工号')
   db.exec('BEGIN IMMEDIATE')
   try{

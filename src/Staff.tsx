@@ -9,12 +9,19 @@ export default function Staff({reload}:{reload:()=>Promise<void>}){
  function receive(data:{members:Member[];root:boolean}){setList(data.members);setRoot(data.root)}
  useEffect(()=>{let live=true;api('wecom/staff').then(d=>{if(live)receive(d)}).catch(e=>{if(live)setError(e.message)}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[])
  async function run(m?:Member,action?:string,label?:string){
-  const name=m?(m.name||names[m.id]?.trim()):''
+  let name=m?(m.name||names[m.id]?.trim()):''
   if(m&&action==='approve'&&!name){setError('请先核对企微账号并填写姓名');return}
-  if(m&&!confirm('确认'+label+'「'+(name||m.uid)+'」（'+m.uid+'）？'+(action==='admin'?'管理员可审核员工、改派和结算工单。':'')))return
+  if(m&&action==='rename'){
+   const next=window.prompt('修改「'+m.name+'」的工单显示姓名（企微账号 '+m.uid+'）',m.name||'')
+   if(next===null||next.trim()===m.name)return
+   name=next.trim()
+   if(!name||name.length>40||name.includes('、')){alert('请输入 1 至 40 个字符的姓名，不能包含顿号');return}
+  }
+  if(m&&!confirm((action==='rename'?'确认将「'+m.name+'」改为': '确认'+label)+'「'+(name||m.uid)+'」（'+m.uid+'）？'+(action==='admin'?'管理员可审核员工、改派和结算工单。':'')))return
   setBusy(true);setError('');setNotice('')
   try{
-   receive(await api('wecom/staff',m?{id:m.id,action,name,status:m.status,role:m.role}:undefined))
+   receive(await api('wecom/staff',m?{id:m.id,action,name,previous:m.name,status:m.status,role:m.role}:undefined))
+   if(action==='rename')setQuery('')
    setNotice(m?label+'成功':'已刷新')
    await reload()
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
@@ -30,6 +37,6 @@ export default function Staff({reload}:{reload:()=>Promise<void>}){
  const btn=(action:string,label:string)=><button disabled={busy} onClick={()=>run(m,action,label)}>{label}</button>
  return <article key={m.id}><div><strong>{m.name||'待核实姓名'}</strong> {m.role==='admin'?'管理员':m.role?'普通员工':''}<p>企微账号 · {m.uid}</p></div>
  {!m.name&&<input aria-label={'姓名 '+m.uid} placeholder="填写员工姓名" maxLength={40} value={names[m.id]||''} onChange={e=>setNames({...names,[m.id]:e.target.value})}/>}
- <div>{tab!=='approved'&&btn('approve',tab==='blocked'?'重新启用':'通过审核')}{root&&tab==='approved'&&(m.role==='admin'?btn('worker','设为普通员工'):btn('admin','设为管理员'))}{tab!=='blocked'&&(root||m.role!=='admin')&&btn('block',tab==='pending'?'拒绝申请':'停用账号')}</div></article>})}
+ <div>{m.name&&(root||m.role==='worker')&&btn('rename','修改姓名')}{tab!=='approved'&&btn('approve',tab==='blocked'?'重新启用':'通过审核')}{root&&tab==='approved'&&(m.role==='admin'?btn('worker','设为普通员工'):btn('admin','设为管理员'))}{tab!=='blocked'&&(root||m.role!=='admin')&&btn('block',tab==='pending'?'拒绝申请':'停用账号')}</div></article>})}
  </div></section>
 }
