@@ -40,6 +40,34 @@ await t.test('管理员回收和恢复已结算工单，权限及批量回滚',a
  const restored=await request('trash',{...remove,revision:out.body.revision,action:'restore'},a.cookie)
  assert.deepEqual(restored.body.orders,orders)
 })
+await t.test('创建者撤销重派与删除，执行人及旁人不能冒用，管理员可恢复及删除',async()=>{
+ const first=await request('orders',null,w.cookie)
+ const item={...d,id:'EDIT-1',creator:'维修师傅',person:'另一位员工',dueDate:'2099-12-31'}
+ const added=await request('orders',{orders:[item],revision:first.body.revision},w.cookie,'PUT')
+ assert.equal(added.status,200)
+ const old=added.body.orders.find(o=>o.id===item.id)
+ const correct={correct:item.id,revision:added.body.revision,orders:[{...old,description:'修门锁',location:'702',person:'维修师傅',labor:200}]}
+ const remove={action:'remove',ids:[item.id],revision:correct.revision}
+ assert.equal((await request('orders',correct,x.cookie,'PUT')).status,403)
+ assert.equal((await request('orders',{...correct,orders:[{...correct.orders[0],creator:'另一位员工'}]},x.cookie,'PUT')).status,403)
+ assert.equal((await request('trash',remove,x.cookie)).status,403)
+ const saved=await request('orders',correct,w.cookie,'PUT')
+ assert.equal(saved.status,200)
+ const orders=saved.body.orders.filter(o=>o.id===item.id)
+ assert.equal(orders.length,1)
+ assert.equal(orders[0].title,'修门锁')
+ assert.equal(orders[0].person,'维修师傅')
+ assert.equal(orders[0].labor,0)
+ assert.equal(orders[0].creator,old.creator)
+ assert.equal((await request('trash',remove,w.cookie)).status,409)
+ const gone=await request('trash',{...remove,revision:saved.body.revision},w.cookie)
+ assert.equal(gone.status,200)
+ const restore={...remove,action:'restore',revision:gone.body.revision}
+ assert.equal((await request('trash',restore,w.cookie)).status,403)
+ const back=await request('trash',restore,a.cookie)
+ assert.equal(back.status,200)
+ assert.equal((await request('trash',{...remove,revision:back.body.revision},a.cookie)).status,200)
+})
 await t.test('禁止跨站写入',async()=>{const r=await fetch(base+'/api/logout',{method:'POST',headers:{Origin:'https://evil.example',Cookie:a.cookie}});assert.equal(r.status,403)});
 await request('logout',{},w.cookie);await t.test('退出后会话失效',async()=>assert.equal((await request('session',null,w.cookie)).status,401));
 }finally{await new Promise(r=>server.close(r));db.close();fs.rmSync(process.env.XC_DATA_DIR,{recursive:true,force:true})}
