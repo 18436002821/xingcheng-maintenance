@@ -1,6 +1,6 @@
 export type Material = {name: string; qty: number; price: number};
 export type Photo = {kind: string; src: string};
-export type Order = {id:string; title:string; module:string; creator:string; date:string; dueDate:string; project:string; location:string; type:string; source:string; person:string; status:string; priority:string; description:string; solution:string; remark:string; materials:Material[]; labor:number; photos:Photo[]; events:string[]; completedAt?:string};
+export type Order = {id:string; title:string; module:string; creator:string; date:string; dueDate:string; project:string; location:string; type:string; source:string; person:string; persons?:string[]; status:string; priority:string; description:string; solution:string; remark:string; materials:Material[]; labor:number; photos:Photo[]; events:string[]; completedAt?:string};
 export const projects = ['昆泰','青云路','中宝'];
 export const statuses = ['未开始','进行中','已完成','已结算','已报备'];
 export const today = () => new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
@@ -19,7 +19,7 @@ export function normalize(value:unknown):Order {
  const status=o.status==='待验收'?'已完成':['待派单','待接单'].includes(String(o.status))?'未开始':String(o.status);
  if(!statuses.includes(status)) throw new Error('无法识别工单状态');
  const str=(k:string,f='')=>typeof o[k]==='string'?o[k] as string:f;
- return {id:str('id'),title:str('title'),project:str('project'),location:str('location'),date:str('date'),module:str('module','维修'),creator:str('creator','历史记录'),dueDate:str('dueDate'),type:str('type','其他'),source:str('source','内部申报'),person:str('person'),status,priority:str('priority','一般'),description:str('description',str('title')),solution:str('solution'),remark:str('remark'),labor:number(o.labor),materials:Array.isArray(o.materials)?o.materials.map(m=>({name:String(m.name||'材料'),qty:number(m.qty,1),price:number(m.price)})):[],photos:Array.isArray(o.photos)?o.photos.filter(p=>typeof p?.src==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(p.src)).map(p=>({kind:String(p.kind),src:p.src})):[],events:Array.isArray(o.events)?o.events.filter(e=>typeof e==='string'):[],completedAt:str('completedAt')};
+ return {id:str('id'),title:str('title'),project:str('project'),location:str('location'),date:str('date'),module:str('module','维修'),creator:str('creator','历史记录'),dueDate:str('dueDate'),type:str('type','其他'),source:str('source','内部申报'),person:str('person'),...(Array.isArray(o.persons)?{persons:o.persons.filter((v):v is string=>typeof v==='string')}:{}),status,priority:str('priority','一般'),description:str('description',str('title')),solution:str('solution'),remark:str('remark'),labor:number(o.labor),materials:Array.isArray(o.materials)?o.materials.map(m=>({name:String(m.name||'材料'),qty:number(m.qty,1),price:number(m.price)})):[],photos:Array.isArray(o.photos)?o.photos.filter(p=>typeof p?.src==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(p.src)).map(p=>({kind:String(p.kind),src:p.src})):[],events:Array.isArray(o.events)?o.events.filter(e=>typeof e==='string'):[],completedAt:str('completedAt')};
 }
 export function sortOrders(list:Order[],sort:string):Order[] {
  return [...list].sort((a,b)=>{
@@ -38,3 +38,4 @@ export function examples():Order[] {
  const tasks=[['厨房下水渗漏','昆泰','710 室','水电管道','维修','进行中','紧急',-1],['走廊灯具更换','青云路','3F 公共走廊','公共照明','维修','未开始','一般',0],['退租房间深度清洁','中宝','1208 室','退租保洁','保洁','未开始','一般',0],['卫生间水龙头更换','昆泰','802 室','水电管道','维修','已完成','一般',-2],['大堂日常清洁','青云路','1F 大堂','公共区域','保洁','进行中','一般',0],['门锁电池更换','中宝','903 室','门窗五金','维修','已结算','低',-3],['墙面渗水需等待干燥','昆泰','615 室','土建装饰','维修','已报备','一般',1],['房间空调不制冷','中宝','506 室','家电设备','维修','未开始','紧急',1]];
  return tasks.map((t,i)=>({id:'DEMO-'+String(i+1).padStart(3,'0'),title:String(t[0]),project:String(t[1]),location:String(t[2]),type:String(t[3]),module:String(t[4]),status:String(t[5]),priority:String(t[6]),date:shift(-3),dueDate:shift(Number(t[7])),creator:i%2?'许伟':'张之万',person:i%3===2?'李师傅':'张之万',source:'演示示例',description:String(t[0])+'，请到现场检查并记录处理结果。',solution:i===3?'已更换水龙头，测试无渗漏。':'',remark:i===6?'墙面未干，需再次安排。':'',materials:i===3?[{name:'水龙头',qty:1,price:65}]:[],labor:i===3?30:0,photos:[],events:['创建工单 · '+shift(-3)],completedAt:['已完成','已结算'].includes(String(t[5]))?shift(-1):undefined}));
 }
+

@@ -46,7 +46,7 @@ test('WeCom approval',async t=>{
  assert.equal((await review('approve','blocked','worker')).status,200)
  assert.equal((await call('session',await sign()).then(r=>r.json())).user.role,'worker')
 
- await t.test('新建单人提醒、拒绝重复提交、改派及发送失败保留工单',async()=>{
+ await t.test('单人和多人提醒、改派、协作权限、失败保留工单',async()=>{
  const d={id:'TEST-01',title:'灯具维修',project:'昆泰',location:'710',date:'2026-12-11',dueDate:'2026-12-20',module:'维修',creator:'管理员',person:'员工',status:'未开始',type:'公共照明',priority:'一般',description:'灯具不亮',solution:'',remark:'',source:'内部申报',labor:0,materials:[],photos:[],events:[],completedAt:''};
 
  const save=async(o,revision)=>{const r=await fetch('http://localhost:'+s.address().port+'/api/orders',{method:'PUT',headers:{cookie:ac,origin:'https://xingchengliwork.com','Content-Type':'application/json'},body:JSON.stringify({revision,orders:[o]})});return r.json()}
@@ -65,5 +65,22 @@ test('WeCom approval',async t=>{
  assert.equal(third.orders[0].person,'员工')
  assert.match(third.notice,/60020/)
  assert.equal(sent.length,2)
+ errorCode=0
+ for(const n of ['乙','丙']){
+  db.prepare("INSERT INTO users VALUES(?,?,?,'worker',1)").run(n,n,password('demo'))
+  db.prepare("INSERT INTO xc_wecom VALUES(?,'demo',?,'approved')").run(n,'uid'+n)
+ }
+ const result=await save({...d,id:'TEAM',person:'员工、乙',persons:['员工','乙']},3)
+ assert.match(result.notice,/2\/2/)
+ assert.deepEqual(sent.slice(2).map(m=>m.touser).sort(),['uid乙','worker'])
+ const task=result.orders.find(o=>o.id==='TEAM')
+ const reassigned=await save({...task,person:'丙、乙',persons:['丙','乙']},4)
+ assert.equal(sent.length,5)
+ assert.equal(sent[4].touser,'uid丙')
+ const start=async c=>fetch('http://localhost:'+s.address().port+'/api/orders',{method:'PUT',headers:{cookie:c,origin:'https://xingchengliwork.com','Content-Type':'application/json'},body:JSON.stringify({revision:5,orders:[{...reassigned.orders.find(o=>o.id==='TEAM'),status:'进行中'}]})})
+ assert.equal((await start(await sign())).status,403)
+ const b=await fetch('http://localhost:'+s.address().port+'/api/login',{method:'POST',headers:{origin:'https://xingchengliwork.com','Content-Type':'application/json'},body:JSON.stringify({id:'乙',password:'demo'})})
+ assert.equal((await start(b.headers.get('set-cookie').split(';')[0])).status,200)
+ assert.equal(sent.length,5)
  })
 })

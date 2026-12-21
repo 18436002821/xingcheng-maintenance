@@ -95,7 +95,7 @@ module.exports=function mount({app,db,auth},config,request=fetch){
   try{
    for(let i=0;i<2;i++){
     const access_token=await token()
-    const current=db.prepare("SELECT data FROM orders WHERE id=? AND executor_id=?").get(id,executor)
+    const current=db.prepare("SELECT data FROM orders WHERE id=? AND (executor_id=? OR EXISTS(SELECT 1 FROM xc_helpers WHERE order_id=orders.id AND user_id=?))").get(id,executor,executor)
     if(!current||JSON.parse(current.data).status!=='未开始')return '工单已变化，未发送提醒'
     const o=JSON.parse(current.data)
     const short=s=>esc(Array.from(s.replace(/[\r\n]+/g,' ')).slice(0,36).join(''))
