@@ -32,6 +32,8 @@ await t.test('管理员回收和恢复已结算工单，权限及批量回滚',a
  assert.equal((await request('trash',{...remove,ids:[id,'missing']},a.cookie)).status,409)
  const out=await request('trash',remove,a.cookie)
  assert.equal(out.body.orders.length,0)
+ assert.equal((await request('trash',{...remove,action:'restore',revision:out.body.revision},w.cookie)).status,403)
+ assert.equal((await request('trash',remove)).status,401)
  assert.equal((await request('orders',null,w.cookie)).body.orders.length,0)
  assert.equal((await request('trash',null,a.cookie)).body.items[0].id,id)
  assert.equal((await request('trash',remove,a.cookie)).status,409)
