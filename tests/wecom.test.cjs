@@ -1,9 +1,11 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs')
 process.env.XC_DATA_DIR=fs.mkdtempSync('/tmp/xcwx-')
 const nativeFetch=fetch
-global.fetch=(url,options)=>url.hostname==='qyapi.weixin.qq.com'?Promise.resolve(Response.json({access_token:'token',expires_in:7200,userid:'worker'})):nativeFetch(url,options)
+const sent=[]
+let errorCode=0
+global.fetch=(url,options)=>url.pathname==='/cgi-bin/message/send'?(sent.push(JSON.parse(options.body)),Promise.resolve(Response.json({errcode:errorCode}))):url.hostname==='qyapi.weixin.qq.com'?Promise.resolve(Response.json({access_token:'token',expires_in:7200,userid:'worker'})):nativeFetch(url,options)
 process.env.XC_WECOM_FILE=process.env.XC_DATA_DIR+'/test.json'
-fs.writeFileSync(process.env.XC_WECOM_FILE,JSON.stringify({corp:'demo',agent:'1',secret:'test'}))
+fs.writeFileSync(process.env.XC_WECOM_FILE,JSON.stringify({corp:'demo',agent:'1000010',secret:'test'}))
 const {app,db,password}=require('../server/shared.cjs')
 test('WeCom approval',async t=>{
  db.prepare("insert into users values('admin','管理员',?,'admin',1)").run(password('demo'))
@@ -43,4 +45,25 @@ test('WeCom approval',async t=>{
  assert.equal((await login()).status,403)
  assert.equal((await review('approve','blocked','worker')).status,200)
  assert.equal((await call('session',await sign()).then(r=>r.json())).user.role,'worker')
+
+ await t.test('新建单人提醒、拒绝重复提交、改派及发送失败保留工单',async()=>{
+ const d={id:'TEST-01',title:'灯具维修',project:'昆泰',location:'710',date:'2026-12-11',dueDate:'2026-12-20',module:'维修',creator:'管理员',person:'员工',status:'未开始',type:'公共照明',priority:'一般',description:'灯具不亮',solution:'',remark:'',source:'内部申报',labor:0,materials:[],photos:[],events:[],completedAt:''};
+
+ const save=async(o,revision)=>{const r=await fetch('http://localhost:'+s.address().port+'/api/orders',{method:'PUT',headers:{cookie:ac,origin:'https://xingchengliwork.com','Content-Type':'application/json'},body:JSON.stringify({revision,orders:[o]})});return r.json()}
+ const first=await save(d,0)
+ assert.equal(first.notice,'企微提醒已提交')
+ assert.equal(sent[0].touser,'worker')
+ assert.equal(sent[0].agentid,1000010)
+ assert.match(sent[0].textcard.url,/start[?]order=TEST-01/)
+ await save(d,0)
+ await save(first.orders[0],1)
+ assert.equal(sent.length,1)
+ const second=await save({...first.orders[0],person:'管理员'},1)
+ assert.match(second.notice,/未发送/)
+ errorCode=60020
+ const third=await save({...second.orders[0],person:'员工'},2)
+ assert.equal(third.orders[0].person,'员工')
+ assert.match(third.notice,/60020/)
+ assert.equal(sent.length,2)
+ })
 })

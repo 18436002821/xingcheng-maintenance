@@ -11,10 +11,10 @@ module.exports=function mount({app,db,auth},config,request=fetch){
  db.exec("CREATE TABLE IF NOT EXISTS xc_wecom(id TEXT PRIMARY KEY,corp TEXT,uid TEXT,status TEXT DEFAULT 'pending',UNIQUE(corp,uid))")
  const states=new Map()
  let cached,until=0
- async function call(route,params){
+ async function call(route,params,body){
   const url=new URL('https://qyapi.weixin.qq.com/cgi-bin/'+route)
   url.search=new URLSearchParams(params)
-  const res=await request(url,{signal:AbortSignal.timeout(8000),redirect:'error'})
+  const res=await request(url,{...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(4500),redirect:'error'})
   const data=await res.json()
   if(!res.ok||data.errcode){if([40014,42001].includes(data.errcode))until=0;throw new Error(String(Number(data.errcode)||0))}
   return data
@@ -32,7 +32,7 @@ module.exports=function mount({app,db,auth},config,request=fetch){
   for(const [k,v] of states)if(v.end<Date.now())states.delete(k)
   if(states.size>=5000)return res.sendStatus(429)
   const state=rand(),key=rand()
-  states.set(state,{key,end:Date.now()+300000})
+  states.set(state,{key,order:typeof req.query.order==='string'&&req.query.order.length<=100?req.query.order:'',end:Date.now()+300000})
   res.cookie('xc_nonce',key,{...cookie,maxAge:300000})
   const query=new URLSearchParams({appid:corp,redirect_uri:origin+root+'/callback',response_type:'code',scope:'snsapi_base',agentid:agent,state})
   res.redirect('https://open.weixin.qq.com/connect/oauth2/authorize?'+query+'#wechat_redirect')
@@ -57,7 +57,7 @@ module.exports=function mount({app,db,auth},config,request=fetch){
   db.prepare('DELETE FROM xc_sessions WHERE expires<?').run(Date.now())
   db.prepare('INSERT INTO xc_sessions VALUES(?,?,?)').run(hash(key),w.id,Date.now()+43200000)
   res.cookie('xc_session',key,{secure:true,httpOnly:true,sameSite:'strict',path:'/api',maxAge:43200000})
-  res.redirect('/')
+  res.redirect(entry.order?'/#order='+encodeURIComponent(entry.order):'/')
  })
  app.get(root+'/review',(req,res)=>res.redirect('/#staff'))
  const admin=(req,res,next)=>req.user.role==='admin'?next():res.status(403).json({error:'仅管理员可管理人员'})
@@ -89,5 +89,28 @@ module.exports=function mount({app,db,auth},config,request=fetch){
   }catch(e){db.exec('ROLLBACK');throw e}
   list(req,res)
  })
- return token
+ return async function sendAssignment(id,executor){
+  const member=db.prepare("SELECT uid FROM xc_wecom WHERE id=? AND corp=? AND status='approved'").get(executor,corp)
+  if(!member||!member.uid||/[|@\s]/.test(member.uid))return '未发送提醒，请核对执行人的企微绑定'
+  try{
+   for(let i=0;i<2;i++){
+    const access_token=await token()
+    const current=db.prepare("SELECT data FROM orders WHERE id=? AND executor_id=?").get(id,executor)
+    if(!current||JSON.parse(current.data).status!=='未开始')return '工单已变化，未发送提醒'
+    const o=JSON.parse(current.data)
+    const short=s=>esc(Array.from(s.replace(/[\r\n]+/g,' ')).slice(0,36).join(''))
+    const body={touser:member.uid,agentid:Number(agent),msgtype:'textcard',textcard:{
+     title:'星橙里 · 新工单待处理',
+     description:[short(o.title),short(o.project)+' · '+short(o.location),short(o.priority)+' · 截止 '+o.dueDate].join('\n'),
+     url:origin+root+'/start?order='+encodeURIComponent(id),btntxt:'查看工单'}}
+    const result=await call('message/send',{access_token},body).catch(e=>{
+     if(i===0&&['40014','42001'].includes(e.message))return null
+     throw e
+    })
+    if(!result)continue
+    if(result.invaliduser||result.unlicenseduser||result.errcode!==0)return '企微未接受提醒，请检查应用可见范围'
+    return '企微提醒已提交'
+   }
+  }catch(e){return '企微提醒未确认'+(Number(e.message)?'（错误码 '+Number(e.message)+'）':'')+'，请联系执行人，无需重复派单'}
+ }
 }

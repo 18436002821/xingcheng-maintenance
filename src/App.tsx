@@ -23,7 +23,7 @@ async function compress(file:File):Promise<string>{
  const url=URL.createObjectURL(file);
  try {const img=new Image();img.src=url;await img.decode();const scale=Math.min(1,1200/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.naturalWidth*scale));c.height=Math.max(1,Math.round(img.naturalHeight*scale));const ctx=c.getContext('2d');if(!ctx)throw Error('浏览器无法处理照片');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);let encoded=c.toDataURL('image/jpeg',.72);for(const quality of [.6,.48,.36]){if(encoded.length<=950000)break;encoded=c.toDataURL('image/jpeg',quality)}if(encoded.length>950000){const smaller=document.createElement('canvas');smaller.width=Math.max(1,Math.round(c.width*.7));smaller.height=Math.max(1,Math.round(c.height*.7));const smallCtx=smaller.getContext('2d');if(!smallCtx)throw Error('无法压缩照片，请重试');smallCtx.drawImage(c,0,0,smaller.width,smaller.height);encoded=smaller.toDataURL('image/jpeg',.55)}if(encoded.length>950000)throw Error('照片压缩后仍过大，请选择较小的照片');return encoded}finally{URL.revokeObjectURL(url)}
 }
-type Remote={move:(ids:string[],action:string)=>Promise<Order[]>;reloadPeople:()=>Promise<void>;orders:Order[];account:string;people:string[];admin:boolean;commit:(orders:Order[])=>Promise<Order[]>;refresh:()=>Promise<Order[]>;logout:()=>Promise<void>};
+type Remote={takeNotice:()=>string;move:(ids:string[],action:string)=>Promise<Order[]>;reloadPeople:()=>Promise<void>;orders:Order[];account:string;people:string[];admin:boolean;commit:(orders:Order[])=>Promise<Order[]>;refresh:()=>Promise<Order[]>;logout:()=>Promise<void>};
 export default function App({remote}:{remote?:Remote}){
  const [orders,setOrders]=useState<Order[]>(()=>{if(remote)return remote.orders;try{return readOrders()}catch{return []}});
  const [loadError,setLoadError]=useState(()=>{if(remote)return '';try{readOrders();return ''}catch{return '原有数据无法读取。已暂停写入，请先导出原始备份，避免覆盖。'}});
@@ -35,8 +35,14 @@ export default function App({remote}:{remote?:Remote}){
  const toastTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const navs=remote?.admin?[...baseNavs,{name:"员工管理",icon:Users}]:baseNavs;
  const people=remote?.people||Array.from(new Set([...defaultPeople,account,...orders.map(o=>o.person).filter(Boolean)]));
+ useEffect(()=>{if(!remote||!location.hash.startsWith('#order='))return
+ const id=new URLSearchParams(location.hash.slice(1)).get('order')
+ history.replaceState(null,'',location.pathname)
+ if(orders.some(o=>o.id===id))setSelected(id)
+ else notify('工单已移除或不可用')
+ },[])
  const current=orders.find(o=>o.id===selected);
- function notify(s:string){if(toastTimer.current)clearTimeout(toastTimer.current);setToast(s);toastTimer.current=setTimeout(()=>setToast(''),4500)}
+ function notify(s:string){const n=remote?.takeNotice();if(n)s+=" · "+n;if(toastTimer.current)clearTimeout(toastTimer.current);setToast(s);toastTimer.current=setTimeout(()=>setToast(''),4500)}
  async function commit(next:Order[]){if(saving.current){notify('正在保存，请稍候再操作');return false}if(loadError){notify('请先处理原有数据读取问题');return false}try{if(remote){saving.current=true;const saved=await remote.commit(next);ordersRef.current=saved;setOrders(saved);return true}localStorage.setItem(STORE,JSON.stringify(next));ordersRef.current=next;setOrders(next);return true}catch(e){notify(remote?(e instanceof Error?e.message:'服务器保存失败，请重试'):'浏览器保存失败，请先导出备份');return false}finally{saving.current=false}}
  async function update(id:string,change:(o:Order)=>Order){try{return await commit(ordersRef.current.map(o=>o.id===id?change(o):o))}catch(e){notify((e as Error).message);return false}}
  useEffect(()=>{function state(){setOnline(navigator.onLine)}window.addEventListener('online',state);window.addEventListener('offline',state);function storage(e:StorageEvent){if(!remote&&e.key===STORE){try{setOrders(readOrders());setLoadError('')}catch{setLoadError('另一个窗口的数据无法读取，已暂停保存。')}}}window.addEventListener('storage',storage);return()=>{window.removeEventListener('online',state);window.removeEventListener('offline',state);window.removeEventListener('storage',storage)}},[]);
